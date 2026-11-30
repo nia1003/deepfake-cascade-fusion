@@ -71,7 +71,7 @@ The weights `α, β` and threshold `γ` are continuous; each video has a binary 
 - **dominance constraints**: if video *a* scores at least as high as video *b* on every detector, then *a* cannot be classified real while *b* is classified fake (on DFDC, 6.48 million dominance pairs reduce to 88,842 constraints after transitive reduction);
 - logging of **solver status, bound, and gap**, so that a feasible solution from an unfinished run is never reported as a proven optimum.
 
-A 1% grid search with local refinement (`experiments/.../parallel.py`) and two simple baselines, average score and relative majority vote (`parallel-fusion/baseline/`), are reported for comparison.
+Before the MILP, the weights and threshold are searched on a grid (`experiments/cascade-vs-parallel/src/parallel.py`): first a 1% grid, then a finer search with 100 steps per parameter within ±10% (and ±20% as a check) of the best grid point. Two simple baselines, average score and relative majority vote (`parallel-fusion/baseline/`), are reported for comparison.
 
 ### 3.5 Product-of-curves search (`sequential-cascade/product-of-curves/`)
 
@@ -107,13 +107,15 @@ Cascade latency is the average over the stages each video actually reaches. Para
 
 ### 5.1 Cascade vs. parallel fusion (O1: minimize FAR + FRR)
 
-| Test set | Cascade FAR + FRR | Cascade latency (ms) | Parallel FAR + FRR | Parallel latency (ms) |
-|---|---:|---:|---:|---:|
-| FF++ | 0.0500 | **153** | **0.0482** | 225 |
-| Celeb-DF-v2 | **0.3354** | **1,234** | 0.3519 | 2,676 |
-| DFDC | **0.5824** | 432 | 0.5925 | **366** |
-| balanced_pooled | **0.5553** | **476** | 0.5648 | 557 |
-| balanced_equal_source | **0.3357** | **984** | 0.3524 | 1,359 |
+| Test set | Cascade order | Cascade FAR / FRR | Cascade FAR + FRR | Cascade latency (ms) | Parallel weights X / U / S, γ | Parallel FAR / FRR | Parallel FAR + FRR | Parallel latency (ms), concurrent / one thread |
+|---|---|---:|---:|---:|---|---:|---:|---:|
+| FF++ | Xception → UCF → SBI | 0.0500 / 0.0000 | 0.0500 | **153** | 0.56 / 0.44 / 0, γ = 0.74 | 0.0339 / 0.0143 | **0.0482** | 225 / 340 |
+| Celeb-DF-v2 | UCF → SBI → Xception | 0.1500 / 0.1854 | **0.3354** | **1,234** | 0.09 / 0.41 / 0.50, γ = 0.50 | 0.2059 / 0.1461 | 0.3519 | 2,676 / 3,002 |
+| DFDC | UCF → SBI → Xception | 0.3478 / 0.2346 | **0.5824** | 432 | 0.15 / 0.18 / 0.67, γ = 0.312 | 0.3951 / 0.1970 | 0.5921 | **366** / 643 |
+| balanced_pooled | UCF → SBI → Xception | 0.2833 / 0.2719 | **0.5553** | **476** | 0.23 / 0.20 / 0.57, γ = 0.374 | 0.3806 / 0.1842 | 0.5648 | 557 / 841 |
+| balanced_equal_source | UCF → SBI → Xception | 0.2262 / 0.1095 | **0.3357** | **984** | 0.33 / 0.29 / 0.37, γ = 0.472 | 0.1905 / 0.1619 | 0.3524 | 1,359 / 1,673 |
+
+Parallel values are the best of the refined grid and the MILP: MILP on Celeb-DF-v2 (proven optimal) and DFDC (gap 7.2%), refined grid on the other three. Parallel latency is shown for two settings: all selected detectors run at the same time (the slowest one sets the latency), or they run one after another on a single thread (latencies add up). The cascade has one latency because its stages always run in order. Source: `experiments/cascade-vs-parallel/results/objectives.csv`.
 
 Except on FF++ (Xception → UCF → SBI), the best cascade order is UCF → SBI → Xception. Under the O1 objective, 39–66% of videos reach SBI on Celeb-DF, DFDC, and the balanced sets, but only 1.4% on FF++; when the FAR limit is relaxed or latency is the objective, the share is usually below 15%.
 
@@ -133,6 +135,14 @@ On the FAR–FRR frontier the two architectures nearly overlap. On the latency�
 Parameters optimized on FF++ transfer poorly: applied to Celeb-DF-v2 and DFDC, the FF++ MILP solution yields FAR + FRR of 0.6575 and 0.7241.
 
 ### 5.2 MILP improvements
+
+Each step of the parallel search improves on the previous one (FAR + FRR):
+
+| Dataset | 5% grid (earlier) | 1% grid | 1% grid + ±10% refinement | MILP |
+|---|---:|---:|---:|---:|
+| FF++ | 0.0536 | 0.0482 | 0.0482 | **0.0482** (proven optimal) |
+| Celeb-DF-v2 | 0.3659 | 0.3549 | 0.3549 | **0.3519** (proven optimal) |
+| DFDC | 0.5974 | 0.5940 | 0.5925 | **0.5921** (gap 7.2%) |
 
 | Dataset | Original MILP | Improved MILP | Lower bound | Gap | Status |
 |---|---:|---:|---:|---:|---|
